@@ -1,0 +1,17 @@
+name: yeast-gwas
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python
+  - biopython
+  - nextflow
+  - bwa
+  - samtools
+  - seqkit
+  - fastqc
+  - multiqc
+  - picard
+  - fastp
+  - bcftools
+  - minimap2
