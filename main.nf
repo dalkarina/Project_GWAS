@@ -34,6 +34,7 @@ record MergedVcf {
 
 
 process FASTP {
+    conda "${projectDir}/envs/fastp.yml"
 
     input:
     sample: SampleReads
@@ -62,6 +63,7 @@ process FASTP {
 
 
 process BWA {
+    conda "${projectDir}/envs/bwa.yml"
 
     cpus 4
 
@@ -92,6 +94,7 @@ process BWA {
 
 
 process BCFTOOLS {
+    conda "${projectDir}/envs/bcftools.yml"
 
     cpus 4
 
@@ -116,6 +119,7 @@ process BCFTOOLS {
 }
 
 process BCFTOOLS_MERGE {
+    conda "${projectDir}/envs/bcftools.yml"
     
     cpus 20
 
