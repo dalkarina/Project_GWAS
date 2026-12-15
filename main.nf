@@ -1,4 +1,3 @@
-
 nextflow.enable.types = true
 
 
@@ -24,6 +23,11 @@ record AlignedSample {
 
 record CalledSample {
     sample_id: String
+    vcf: Path
+    index: Path
+}
+
+record MergedVcf {
     vcf: Path
     index: Path
 }
@@ -111,6 +115,71 @@ process BCFTOOLS {
     """
 }
 
+process BCFTOOLS_MERGE {
+    
+    cpus 20
+
+    input:
+        calls: Bag<CalledSample>
+
+    output:
+        filtered: MergedVcf = record(
+            vcf: file("filtered.vcf.gz"),
+            index: file("filtered.vcf.gz.csi")
+    )
+    
+    script:
+    def vcfs = calls.collect { c -> c.vcf.name }.join(' ')
+    """bcftools merge --threads {task.cpus} -m none -Oz ${vcfs} |\
+       bcftools view -v snps \
+                     -m2 \
+                     -M2 \
+                     -Oz \
+                     -o filtered.vcf.gz
+       bcftools index filtered.vcf.gz
+    """
+}
+
+process VCF_TO_PFILE {
+    conda "${projectDir}/envs/plink2-gwas.yml"
+    
+    cpus 20
+    
+    input:
+        MergedVcf
+    output:
+        file( "pdir" )
+
+    
+    script:
+    """mkdir -p pdir
+    plink2 --vcf ${MergedVcf.vcf} \
+              --set-missing-var-ids '@:#:\\\$r\\\$a' \
+              --make-pgen \
+              --out pdir/cohort
+    """
+}
+
+process LD_PRUNING {
+    conda "${projectDir}/envs/plink2-gwas.yml"
+    
+    cpus 20
+    
+    input:
+        pdir: Path
+        window: Integer
+        max_cor: Float
+        
+    output:
+        file( "LD_out" )
+    
+    script:
+    """plink2 --pfile ${pdir}/cohort \
+              --indep-pairphase ${window} ${max_cor}\
+              --out LD_out
+    """
+}
+
 
 workflow {
 
@@ -150,11 +219,18 @@ workflow {
         bwa_results,
         reference
     )
+    
+    bcftools_merge = BCFTOOLS_MERGE(bcftools_results.collect())
+    
+    pfiles = VCF_TO_PFILE(bcftools_merge)
+    LD_pruning = LD_PRUNING(pfiles, params.window, params.max_cor)
 
     publish:
     fastp = fastp_results
     bam = bwa_results
     vcf = bcftools_results
+    vcf_merge = bcftools_merge
+    ld_pruning = LD_pruning
 }
 
 
@@ -169,5 +245,11 @@ output {
 
     vcf {
         path 'vcf'
+    }
+    vcf_merge {
+        path 'vcf_merge'
+    }
+    ld_pruning {
+        path 'ld_pruning'
     }
 }
