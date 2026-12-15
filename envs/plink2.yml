@@ -1,0 +1,6 @@
+name: plink2
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - plink2
