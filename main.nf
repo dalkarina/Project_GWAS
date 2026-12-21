@@ -145,7 +145,7 @@ process BCFTOOLS_MERGE {
 }
 
 process VCF_TO_PFILE {
-    conda "${projectDir}/envs/plink2-gwas.yml"
+    conda "${projectDir}/envs/plink2.yml"
     
     cpus 20
     
@@ -165,7 +165,7 @@ process VCF_TO_PFILE {
 }
 
 process LD_PRUNING {
-    conda "${projectDir}/envs/plink2-gwas.yml"
+    conda "${projectDir}/envs/plink2.yml"
     
     cpus 20
     
