@@ -235,7 +235,8 @@ process GWAS {
         file( "GWAS" )
 
     script:
-    """plink2 \
+    """mkdir -p GWAS
+    plink2 \
         --pfile ${ld_passed}/cohort \
         --allow-extra-chr \
         --glm hide-covar \
@@ -295,7 +296,7 @@ workflow {
     pca_out = PCA(LD_passed)
 
     pheno = channel.value(file(params.pheno))
-    gwas_out = GWAS(pfiles, pca_out, pheno)
+    gwas_out = GWAS(pfiles, pca_out, pheno, params.pfilter)
 
 
     publish:
