@@ -136,6 +136,8 @@ process VCF_TO_PFILE {
     
     input:
         MergedVcf
+        maf: Float
+        geno: Float
     output:
         file( "pdir" )
 
@@ -145,6 +147,8 @@ process VCF_TO_PFILE {
     plink2 --vcf ${MergedVcf.vcf} \
               --allow-extra-chr \
               --set-all-var-ids '@:#:\$r:\$a' \
+              --maf ${maft} \
+              --geno ${geno} \
               --make-pgen \
               --out pdir/cohort
     """
@@ -193,7 +197,27 @@ process EXTRACT_SNP {
             --extract ${LD_out}/cohort.prune.in  \
             --out LD_passed/cohort
     """
+}
 
+process PCA {
+    conda "${projectDir}/envs/plink2.yml"
+
+    cpus 4
+
+    input:
+        pdir: Path
+
+    output:
+        file( "PCA" )
+
+    script:
+    """mkdir -p PCA
+    plink2 \
+        --pfile ${pdir}/cohort \
+        --pca biallelic-var-wts \
+        --allow-extra-chr \
+        --out PCA/cohort
+    """
 }
 
 
@@ -236,9 +260,10 @@ workflow {
         reference
     )
     
-    pfiles = VCF_TO_PFILE(bcftools_merge)
+    pfiles = VCF_TO_PFILE(bcftools_merge, params.maf, params.geno)
     ld_pruning = LD_PRUNING(pfiles, params.window, params.max_cor)
     LD_passed = EXTRACT_SNP(pfiles, ld_pruning)
+    pca_out = PCA(LD_passed)
 
     publish:
     fastp = fastp_results
@@ -246,6 +271,7 @@ workflow {
     vcf_merge = bcftools_merge
     ld_pruning = ld_pruning
     ld_passed = LD_passed
+    pca_out = pca_out
 }
 
 
@@ -266,5 +292,8 @@ output {
     }
     ld_passed {
         path 'ld_passed'
+    }
+    pca_out {
+        path 'pca_out'
     }
 }
