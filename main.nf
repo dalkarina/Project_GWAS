@@ -145,7 +145,6 @@ process VCF_TO_PFILE {
     plink2 --vcf ${MergedVcf.vcf} \
               --allow-extra-chr \
               --set-all-var-ids '@:#:\$r:\$a' \
-              --new-id-max-allelelen 100 \
               --make-pgen \
               --out pdir/cohort
     """
@@ -165,9 +164,10 @@ process LD_PRUNING {
         file( "LD_out" )
     
     script:
-    """plink2 --pfile ${pdir}/cohort \
+    """mkdir -p LD_out
+    plink2 --pfile ${pdir}/cohort \
               --allow-extra-chr \
-              --indep-pairphase ${window} 1 ${max_cor}\
+              --indep-pairwise ${window} 1 ${max_cor}\
               --out LD_out/cohort
     """
 }
