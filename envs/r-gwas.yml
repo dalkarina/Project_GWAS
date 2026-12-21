@@ -1,8 +1,9 @@
 name: r-gwas
 channels:
   - conda-forge
-  - bioconda
 dependencies:
   - r-base
   - r-qqman
   - r-data.table
+  - r-dplyr
+  - r-ggplot2
