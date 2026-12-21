@@ -85,69 +85,54 @@ process BWA {
 
     script:
     """
-    bwa mem -t 3 ${reference} ${read1} ${read2} | \
+    bwa mem -t 3 -R '@RG\\tID:${sample_id}\\tSM:${sample_id}' ${reference} ${read1} ${read2} | \
         samtools sort -@ 1 -o ${sample_id}.sorted.bam
 
     samtools index -@ 3 ${sample_id}.sorted.bam
     """
 }
 
-
-process BCFTOOLS {
+// Wspólne wywołanie wariantów na wszystkich BAM-ach naraz (joint calling).
+// Dzięki temu w każdej pozycji każda próbka ma genotyp (także 0/0 = referencja),
+// a nie tylko te próbki, które mają wariant. Domyślnie ploidia 2 (diploidy).
+// Chromosomy liczone równolegle (xargs -P), potem sklejane w kolejności z .fai.
+process BCFTOOLS_JOINT {
     conda "${projectDir}/envs/bcftools.yml"
 
     cpus 4
 
     input:
-    sample: AlignedSample
+    samples: Bag<AlignedSample>
     reference: Path
 
     output:
-    called: CalledSample = record(
-        sample_id: sample.sample_id,
-        vcf: file("${sample.sample_id}.vcf.gz"),
-        index: file("${sample.sample_id}.vcf.gz.csi")
+    filtered: MergedVcf = record(
+        vcf: file("filtered.vcf.gz"),
+        index: file("filtered.vcf.gz.csi")
     )
 
     script:
+    def bams = samples.collect { s -> s.bam.name }.sort().join(' ')
     """
-    bcftools mpileup -Ou -f ${reference} ${sample.bam} | \
-        bcftools call -mv --ploidy 1 -Oz -o ${sample.sample_id}.vcf.gz
+    samtools faidx ${reference}
+    printf '%s\\n' ${bams} > bams.txt
+    cut -f1 ${reference}.fai > chroms.txt
 
-    bcftools index ${sample.sample_id}.vcf.gz
-    """
-}
+    xargs -P ${task.cpus} -I CHR sh -c '
+        bcftools mpileup -Ou -a AD,DP -q 20 -Q 20 -r CHR -f ${reference} -b bams.txt |
+        bcftools call -m -v -Ou |
+        bcftools view -v snps -m2 -M2 -Oz -o CHR.vcf.gz
+    ' < chroms.txt
 
-process BCFTOOLS_MERGE {
-    conda "${projectDir}/envs/bcftools.yml"
-    
-    cpus 20
-
-    input:
-        calls: Bag<CalledSample>
-
-    output:
-        filtered: MergedVcf = record(
-            vcf: file("filtered.vcf.gz"),
-            index: file("filtered.vcf.gz.csi")
-    )
-    
-    script:
-    def vcfs = calls.collect { c -> c.vcf.name }.join(' ')
-    """bcftools merge --threads {task.cpus} -m none -Oz ${vcfs} |\
-       bcftools view -v snps \
-                     -m2 \
-                     -M2 \
-                     -Oz \
-                     -o filtered.vcf.gz
-       bcftools index filtered.vcf.gz
+    bcftools concat -Oz -o filtered.vcf.gz \$(sed 's/\$/.vcf.gz/' chroms.txt)
+    bcftools index filtered.vcf.gz
     """
 }
 
 process VCF_TO_PFILE {
-    conda "${projectDir}/envs/plink2-gwas.yml"
+    conda "${projectDir}/envs/plink2.yml"
     
-    cpus 20
+    cpus 4
     
     input:
         MergedVcf
@@ -158,16 +143,18 @@ process VCF_TO_PFILE {
     script:
     """mkdir -p pdir
     plink2 --vcf ${MergedVcf.vcf} \
-              --set-missing-var-ids '@:#:\\\$r\\\$a' \
+              --allow-extra-chr \
+              --set-all-var-ids '@:#:\$r:\$a' \
+              --new-id-max-allelelen 100 \
               --make-pgen \
               --out pdir/cohort
     """
 }
 
 process LD_PRUNING {
-    conda "${projectDir}/envs/plink2-gwas.yml"
+    conda "${projectDir}/envs/plink2.yml"
     
-    cpus 20
+    cpus 4
     
     input:
         pdir: Path
@@ -179,8 +166,9 @@ process LD_PRUNING {
     
     script:
     """plink2 --pfile ${pdir}/cohort \
-              --indep-pairphase ${window} ${max_cor}\
-              --out LD_out
+              --allow-extra-chr \
+              --indep-pairphase ${window} 1 ${max_cor}\
+              --out LD_out/cohort
     """
 }
 
@@ -219,12 +207,10 @@ workflow {
         bwa_index
     )
 
-    bcftools_results = BCFTOOLS(
-        bwa_results,
+    bcftools_merge = BCFTOOLS_JOINT(
+        bwa_results.collect(),
         reference
     )
-    
-    bcftools_merge = BCFTOOLS_MERGE(bcftools_results.collect())
     
     pfiles = VCF_TO_PFILE(bcftools_merge)
     LD_pruning = LD_PRUNING(pfiles, params.window, params.max_cor)
@@ -232,7 +218,6 @@ workflow {
     publish:
     fastp = fastp_results
     bam = bwa_results
-    vcf = bcftools_results
     vcf_merge = bcftools_merge
     ld_pruning = LD_pruning
 }
@@ -247,9 +232,6 @@ output {
         path 'bam'
     }
 
-    vcf {
-        path 'vcf'
-    }
     vcf_merge {
         path 'vcf_merge'
     }
