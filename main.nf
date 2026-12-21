@@ -251,6 +251,28 @@ process GWAS {
 }
 
 
+process PLOT_GWAS {
+    conda "${projectDir}/envs/r-gwas.yml"
+
+    cpus 1
+
+    input:
+        GWAS_out: Path
+
+    output:
+        file("plots")
+
+    script:
+    """
+    mkdir -p plots
+
+    Rscript ${projectDir}/scripts/plot_gwas.R \
+        ${GWAS_out} \
+        plots
+    """
+}
+
+
 workflow {
 
     main:
@@ -297,6 +319,7 @@ workflow {
 
     pheno = channel.value(file(params.pheno))
     gwas_out = GWAS(pfiles, pca_out, pheno, params.pfilter)
+    plots = PLOT_GWAS(gwas_out)
 
 
     publish:
@@ -307,6 +330,7 @@ workflow {
     ld_passed = LD_passed
     pca_out = pca_out
     gwas_out = gwas_out
+    plots = plots
 }
 
 
@@ -333,5 +357,8 @@ output {
     }
     gwas_out {
         path 'gwas_out'
+    }
+    plots {
+        path 'plots'
     }
 }
