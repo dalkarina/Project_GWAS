@@ -220,6 +220,35 @@ process PCA {
     """
 }
 
+process GWAS {
+    conda "${projectDir}/envs/plink2.yml"
+
+    cpus 4
+
+    input:
+        ld_passed: Path
+        pca_out: Path
+        pheno: Path
+        pfilter: Float
+
+    output:
+        file( "GWAS" )
+
+    script:
+    """plink2 \
+        --pfile ${ld_passed}/cohort \
+        --allow-extra-chr \
+        --glm hide-covar \
+        --covar ${pca_out}/cohort.eigenvec \
+        --covar-name PC1-PC4 \
+        --covar-variance-standardize \
+        --pheno ${pheno} \
+        --adjust \
+        --pfilter ${pfilter}\
+        --out GWAS/gwas
+    """
+}
+
 
 workflow {
 
@@ -265,6 +294,10 @@ workflow {
     LD_passed = EXTRACT_SNP(pfiles, ld_pruning)
     pca_out = PCA(LD_passed)
 
+    pheno = channel.value(file(params.pheno))
+    gwas_out = GWAS(pfiles, pca_out, pheno)
+
+
     publish:
     fastp = fastp_results
     bam = bwa_results
@@ -272,6 +305,7 @@ workflow {
     ld_pruning = ld_pruning
     ld_passed = LD_passed
     pca_out = pca_out
+    gwas_out = gwas_out
 }
 
 
@@ -295,5 +329,8 @@ output {
     }
     pca_out {
         path 'pca_out'
+    }
+    gwas_out {
+        path 'gwas_out'
     }
 }
