@@ -1,86 +1,69 @@
-
 args <- commandArgs(trailingOnly = TRUE)
 gwas_dir <- args[1]
 out_dir  <- args[2]
 
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
-library(dplyr)
-library(qqman)
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(qqman)
+})
 
-# Wczytanie wynikow GWAS
-glm_file <- Sys.glob(file.path(gwas_dir, "*.glm.linear"))
-adj_file <- Sys.glob(file.path(gwas_dir, "*.glm.linear.adjusted"))
+glm_files <- Sys.glob(file.path(gwas_dir, "*.glm.linear"))
+if (length(glm_files) == 0) stop("Nie znaleziono plikow *.glm.linear w ", gwas_dir)
 
-if (length(glm_file) == 0 || length(adj_file) == 0) {
-  stop("Nie znaleziono plikow wynikowych GWAS.")
+for (glm_file in glm_files) {
+  
+  # nazwa fenotypu z nazwy pliku: gwas.YPDCUSO410MM.glm.linear -> YPDCUSO410MM
+  pheno <- sub("\\.glm\\.linear$", "", sub("^[^.]+\\.", "", basename(glm_file)))
+  message("Fenotyp: ", pheno)
+  
+  res <- read.table(glm_file, sep = "\t", header = TRUE,
+                    comment.char = "", check.names = FALSE) %>%
+    rename(CHROM = `#CHROM`) %>%
+    filter(!is.na(P), P > 0, P <= 1)
+  
+  # FDR z pliku .adjusted (do tabeli wynikow)
+  adj_file <- paste0(glm_file, ".adjusted")
+  if (file.exists(adj_file)) {
+    adj <- read.table(adj_file, sep = "\t", header = TRUE,
+                      comment.char = "", check.names = FALSE) %>%
+      select(ID, BONF, FDR_BH)
+    res <- left_join(res, adj, by = "ID")
+  }
+  
+  # numery chromosomow
+  chr_num <- suppressWarnings(as.integer(as.character(res$CHROM)))
+  res$CHR_num <- if (anyNA(chr_num)) match(res$CHROM, unique(res$CHROM)) else chr_num
+  
+  n_var  <- nrow(res)
+  bonf   <- -log10(0.05 / n_var)
+  lambda <- median(qchisq(1 - res$P, 1)) / qchisq(0.5, 1)
+  message(sprintf("  warianty: %d | lambda: %.3f | prog Bonferroniego: p < %.2e",
+                  n_var, lambda, 0.05 / n_var))
+  
+  # QQ-plot (surowe p)
+  png(file.path(out_dir, paste0("qq_", pheno, ".png")),
+      width = 800, height = 800, res = 150)
+  qq(res$P, main = sprintf("%s, lambda = %.2f", pheno, lambda))
+  dev.off()
+  
+  # Manhattan (surowe p + linie progow)
+  png(file.path(out_dir, paste0("manhattan_", pheno, ".png")),
+      width = 1400, height = 600, res = 150)
+  manhattan(res, chr = "CHR_num", bp = "POS", p = "P", snp = "ID",
+            genomewideline = bonf,
+            suggestiveline = -log10(1e-5),
+            main = pheno)
+  dev.off()
+  
+  # tabela 20 najlepszych wariantow
+  top <- res %>%
+    arrange(P) %>%
+    select(any_of(c("CHROM", "POS", "ID", "REF", "ALT", "A1_FREQ",
+                    "BETA", "SE", "P", "BONF", "FDR_BH"))) %>%
+    head(20)
+  write.table(top, file.path(out_dir, paste0("top_hits_", pheno, ".tsv")),
+              sep = "\t", quote = FALSE, row.names = FALSE)
+  print(head(top, 10))
 }
-
-general_results <- read.table(
-  glm_file[1],
-  sep = "\t",
-  header = TRUE,
-  comment.char = "",
-  check.names = FALSE
-)
-
-adjusted <- read.table(
-  adj_file[1],
-  sep = "\t",
-  header = TRUE,
-  comment.char = "",
-  check.names = FALSE
-) %>%
-  select(ID, FDR_BH)
-
-# Polaczenie wynikow regresji z korekta FDR
-combined <- left_join(general_results, adjusted, by = "ID")
-
-
-# QQ-plot
-qq_data <- combined %>%
-  filter(!is.na(P), P > 0, P <= 1)
-
-png(file.path(out_dir, "qq_plot.png"),
-    width = 800, height = 800, res = 150)
-
-qq(qq_data$P, main = "QQ-plot")
-
-dev.off()
-
-
-# Manhattan plot
-man_data <- combined %>%
-  filter(
-    !is.na(.data[["#CHROM"]]),
-    !is.na(POS),
-    !is.na(FDR_BH),
-    FDR_BH > 0,
-    FDR_BH <= 1
-  )
-
-# Przygotowanie numerow chromosomow
-chr_values <- as.character(man_data[["#CHROM"]])
-chr_num <- suppressWarnings(as.integer(chr_values))
-
-if (anyNA(chr_num)) {
-  chr_levels <- unique(chr_values)
-  man_data$CHR_num <- match(chr_values, chr_levels)
-} else {
-  man_data$CHR_num <- chr_num
-}
-
-png(file.path(out_dir, "manhattan_plot.png"),
-    width = 1400, height = 600, res = 150)
-
-manhattan(
-  x = man_data,
-  chr = "CHR_num",
-  bp = "POS",
-  p = "FDR_BH",
-  snp = "ID",
-  genomewideline = 5,
-  suggestiveline = FALSE
-)
-
-dev.off()

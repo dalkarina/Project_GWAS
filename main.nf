@@ -229,7 +229,6 @@ process GWAS {
         ld_passed: Path
         pca_out: Path
         pheno: Path
-        pfilter: Float
 
     output:
         file( "GWAS" )
@@ -245,7 +244,6 @@ process GWAS {
         --covar-variance-standardize \
         --pheno ${pheno} \
         --adjust \
-        --pfilter ${pfilter}\
         --out GWAS/gwas
     """
 }
@@ -266,7 +264,7 @@ process PLOT_GWAS {
     """
     mkdir -p plots
 
-    Rscript ${projectDir}/scripts/plot_gwas.R \
+    Rscript ${projectDir}/plot_gwas.R \
         ${GWAS_out} \
         plots
     """
@@ -318,7 +316,7 @@ workflow {
     pca_out = PCA(LD_passed)
 
     pheno = channel.value(file(params.pheno))
-    gwas_out = GWAS(pfiles, pca_out, pheno, params.pfilter)
+    gwas_out = GWAS(pfiles, pca_out, pheno)
     plots = PLOT_GWAS(gwas_out)
 
 
