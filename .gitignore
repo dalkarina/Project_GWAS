@@ -2,3 +2,6 @@
 .idea/
 mratio_phenotypes.csv
 raw_phenotypes.csv
+ENA_data/
+download.log
+work/
