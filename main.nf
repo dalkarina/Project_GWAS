@@ -167,9 +167,33 @@ process LD_PRUNING {
     """mkdir -p LD_out
     plink2 --pfile ${pdir}/cohort \
               --allow-extra-chr \
-              --indep-pairwise ${window} 1 ${max_cor}\
+              --indep-pairwise ${window} 1 ${max_cor} \
               --out LD_out/cohort
     """
+}
+
+process EXTRACT_SNP {
+    conda "${projectDir}/envs/plink2.yml"
+
+    cpus 4
+
+    input:
+        pdir: Path
+        LD_out: Path
+
+    output:
+        file( "LD_passed" )
+
+    script:
+    """mkdir -p LD_passed
+    plink2 \
+            --pfile ${pdir}/cohort \
+            --make-pgen \
+            --allow-extra-chr \
+            --extract ${LD_out}/cohort.prune.in  \
+            --out LD_passed/cohort
+    """
+
 }
 
 
@@ -213,13 +237,15 @@ workflow {
     )
     
     pfiles = VCF_TO_PFILE(bcftools_merge)
-    LD_pruning = LD_PRUNING(pfiles, params.window, params.max_cor)
+    ld_pruning = LD_PRUNING(pfiles, params.window, params.max_cor)
+    LD_passed = EXTRACT_SNP(pfiles, ld_pruning)
 
     publish:
     fastp = fastp_results
     bam = bwa_results
     vcf_merge = bcftools_merge
-    ld_pruning = LD_pruning
+    ld_pruning = ld_pruning
+    ld_passed = LD_passed
 }
 
 
@@ -237,5 +263,8 @@ output {
     }
     ld_pruning {
         path 'ld_pruning'
+    }
+    ld_passed {
+        path 'ld_passed'
     }
 }
