@@ -147,7 +147,7 @@ process VCF_TO_PFILE {
     plink2 --vcf ${MergedVcf.vcf} \
               --allow-extra-chr \
               --set-all-var-ids '@:#:\$r:\$a' \
-              --maf ${maft} \
+              --maf ${maf} \
               --geno ${geno} \
               --make-pgen \
               --out pdir/cohort
