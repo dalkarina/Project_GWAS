@@ -1,10 +1,24 @@
 """
-Pobieranie podzbioru odczytów (pierwsze N par) dla wybranych próbek z ERP014555.
+Downloads a subset of paired sequencing reads (the first N pairs) for selected
+samples from the ERP014555 study.
 
-Uruchom z katalogu projektu (tam, gdzie jest folder ENA_data):
+The script:
+- Creates or loads a TSV manifest of all study samples.
+- Keeps only one run per unique sample and selects the largest available run.
+- Uses a fixed random seed to consistently select 55 samples.
+- Downloads up to 1,000,000 read pairs per sample.
+- Processes up to 2 samples concurrently.
+- Tries NCBI as the primary source and can optionally try EBI first.
+- Saves paired FASTQ.GZ files in ENA_data/fastq/.
+- Verifies that R1 and R2 have the same number and IDs of read pairs.
+- Skips valid existing downloads and trims files that contain too many pairs.
+- Cleans temporary files after interrupted or failed runs.
+
+Run from the project directory (the directory containing the ENA_data folder):
     nohup python scripts/download.py > download.log 2>&1 &
     tail -f download.log
-Zatrzymanie:
+
+Stop the script and its download processes:
     pkill -f download.py; pkill -f fastq-dump; pkill -f "curl -sSL"
 """
 import csv
@@ -20,20 +34,20 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# ---------------- USTAWIENIA ----------------
+# ---------------- SETTINGS ----------------
 from pathlib import Path
-ROOT = Path(__file__).resolve().parent.parent          # katalog projektu
+ROOT = Path(__file__).resolve().parent.parent          # project catalog
 
 STUDY = "ERP014555"
-MANIFEST = str(ROOT / "samples" / "samples.tsv")         # pełny manifest (918 próbek)
+MANIFEST = str(ROOT / "samples" / "samples.tsv")         # full manifest (918 samples)
 SELECTED = str(ROOT / "samples" / "selected_samples.tsv")
 OUTPUT_DIR = str(ROOT / "ENA_data" / "fastq")
 
-N_SAMPLES = 55          # ile próbek pobrać (pierwsze N z losowej kolejności)
-SEED = 42               # stałe ziarno -> zawsze te same próbki
-N_PAIRS = 1_000_000     # ile par odczytów na próbkę
-N_WORKERS = 2           # ile próbek naraz (NCBI: 2-3 jest bezpieczne)
-USE_EBI = False         # True = najpierw EBI, NCBI jako zapasowe
+N_SAMPLES = 55          # number of samples to download (first N from a random order)
+SEED = 42               # fixed seed -> always the same samples
+N_PAIRS = 1_000_000     # number of read pairs per sample
+N_WORKERS = 2           # number of samples processed concurrently (2–3 is safe for NCBI)
+USE_EBI = False         # True = try EBI first, NCBI as fallback
 # ---------------------------------------------
 
 ZIP = "pigz -1" if shutil.which("pigz") else "gzip -1"
@@ -41,14 +55,14 @@ os.makedirs(os.path.dirname(MANIFEST), exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 if not shutil.which("fastq-dump"):
-    sys.exit("Brak fastq-dump: conda install -c bioconda sra-tools")
+    sys.exit("No fastq-dump: conda install -c bioconda sra-tools")
 
 
 def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-# ---------- 1. Manifest (tworzony tylko raz) ----------
+# ---------- 1. Manifest (created only once) ----------
 def build_manifest():
     params = {
         "accession": STUDY,
@@ -94,13 +108,13 @@ def build_manifest():
         w.writeheader()
         for i, run in enumerate(selected, 1):
             w.writerow({**run, "sample_id": f"sample_{i:04d}"})
-    log(f"Manifest: {len(runs)} runów, {len(selected)} unikalnych próbek -> {MANIFEST}")
+    log(f"Manifest: {len(runs)} runs, {len(selected)} unique samples -> {MANIFEST}")
 
 
 if not os.path.exists(MANIFEST):
     build_manifest()
 else:
-    log(f"Używam istniejącego manifestu {MANIFEST}")
+    log(f"Using existing {MANIFEST}")
 
 with open(MANIFEST) as f:
     all_samples = list(csv.DictReader(f, delimiter="\t"))
@@ -113,19 +127,19 @@ with open(SELECTED, "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=list(samples[0].keys()), delimiter="\t")
     w.writeheader()
     w.writerows(samples)
-log(f"Wybrano {len(samples)} z {len(all_samples)} próbek -> {SELECTED}")
+log(f"Chose {len(samples)} from {len(all_samples)} samples -> {SELECTED}")
 
 
-# ---------- 2. Funkcje ----------
+# ---------- 2. Functions ----------
 def check_pair(r1, r2):
-    """(ok, liczba_par): R1 i R2 mają tyle samo rekordów i zgodną nazwę ostatniego odczytu."""
+    """(ok, n_pair): R1 & R2 have the same number of records and matching name of the last read."""
     def tail_info(p):
         n, last = 0, None
         try:
             with gzip.open(p, "rt") as f:
                 for i, line in enumerate(f):
                     if i % 4 == 0:
-                        if not line.startswith("@"):      # uszkodzony / rozjechany plik
+                        if not line.startswith("@"):      # faulty file
                             return -1, None
                         last = line.split()[0].rsplit("/", 1)[0]
                     n += 1
@@ -154,7 +168,7 @@ def download_subset(url, out_path, n_pairs, attempts=3):
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
         codes = [l for l in r.stderr.splitlines() if l.startswith("PIPESTATUS")][-1].split()[1:]
         curl_rc = int(codes[0])
-        if curl_rc in (0, 23):          # 23 = head zamknął strumień, to OK
+        if curl_rc in (0, 23):          # 23 = head closed the pipeline, its OK
             return None
         err = r.stderr.replace("\n", " ")[:300]
         time.sleep(60 * attempt)
@@ -164,7 +178,7 @@ def download_subset(url, out_path, n_pairs, attempts=3):
 
 
 def download_sra(sample, n_pairs, r1, r2):
-    """Pierwsze n_pairs par z NCBI SRA. None = sukces, tekst = błąd."""
+    """First n_pairs pairs from NCBI SRA. None = success, text = error."""
     acc = sample["run_accession"]
     tmp = os.path.join(OUTPUT_DIR, "tmp_" + sample["sample_id"])
     shutil.rmtree(tmp, ignore_errors=True)
@@ -199,7 +213,7 @@ def process_sample(sample):
         if ok:
             return f"{sid}: już jest ({n:,} par), pomijam"
 
-    for p in (r1, r2):                  # usuń niekompletne pozostałości
+    for p in (r1, r2):                  # delete incomplete remains
         if os.path.exists(p):
             os.remove(p)
 
@@ -232,9 +246,9 @@ def process_sample(sample):
             f"({n:,} par, {source}, {time.time()-t0:.0f} s)")
 
 
-# ---------- 3. Pobieranie ----------
+# ---------- 3. Downloading ----------
 if __name__ == "__main__":
-    for d in os.listdir(OUTPUT_DIR):                # sprzątanie po przerwanych przebiegach
+    for d in os.listdir(OUTPUT_DIR):                # Cleaning interrupted processes
         if d.startswith("tmp_"):
             shutil.rmtree(os.path.join(OUTPUT_DIR, d), ignore_errors=True)
 
@@ -249,4 +263,4 @@ if __name__ == "__main__":
 
     log(f"Koniec: {n_ok}/{len(samples)} OK, {(time.time()-t_start)/60:.0f} min")
     if n_ok < len(samples):
-        log("Uruchom skrypt ponownie - pobierze tylko brakujące próbki.")
+        log("Exxecute the script again - it will download the missing strains only.")
