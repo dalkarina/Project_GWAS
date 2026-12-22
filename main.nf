@@ -226,7 +226,7 @@ process GWAS {
     cpus 4
 
     input:
-        ld_passed: Path
+        pdir: Path
         pca_out: Path
         pheno: Path
 
@@ -236,7 +236,7 @@ process GWAS {
     script:
     """mkdir -p GWAS
     plink2 \
-        --pfile ${ld_passed}/cohort \
+        --pfile ${pdir}/cohort \
         --allow-extra-chr \
         --glm hide-covar \
         --covar ${pca_out}/cohort.eigenvec \
