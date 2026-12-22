@@ -53,7 +53,7 @@ Project_GWAS/
 └── README.md
 ```
 
-Generated, not versioned: `ENA_data/` (downloaded FASTQ), `work/` and `.nextflow*` (Nextflow cache).
+Generated, not versioned: `fastq/` (downloaded FASTQ), `work/` and `.nextflow*` (Nextflow cache).
 
 ---
 
@@ -83,7 +83,7 @@ samtools faidx data/genome_original.fa
 
 ### 2. Download the reads
 
-`samples/selected_samples.tsv` is the manifest of the selected runs from study [ERP014555](https://www.ebi.ac.uk/ena/browser/view/PRJEB13017) (1011 Yeast Genomes). `download.py` takes the first 1,000,000 read pairs of each sample (to keep the data small and the download fast) and writes `ENA_data/fastq/sample_XXXX_R1.fastq.gz` / `_R2.fastq.gz`:
+`samples/selected_samples.tsv` is the manifest of the selected runs from study [ERP014555](https://www.ebi.ac.uk/ena/browser/view/PRJEB13017) (1011 Yeast Genomes). `download.py` takes the first 1,000,000 read pairs of each sample (to keep the data small and the download fast) and writes `fastq/sample_XXXX_R1.fastq.gz` / `_R2.fastq.gz`:
 
 ```bash
 nohup python download.py > download.log 2>&1 &
