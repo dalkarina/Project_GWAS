@@ -1,16 +1,28 @@
+"""Pomaga wybrać warunek do GWAS: rozrzut fenotypu (sd) i udział klady w wariancji (clade_R2)."""
+from pathlib import Path
 import pandas as pd
 
-sel = pd.read_csv("ENA_data/samples/selected_strains.tsv", sep="\t")
-mp  = pd.read_csv("data/1011_isolate_to_std.tsv", sep="\t")
-ph  = pd.read_csv("pheno_35Conditions_NormalizedByYPD.txt", sep="\t", index_col=0)
+ROOT = Path(__file__).resolve().parent.parent
 
-m = sel.merge(mp, left_on="strain_name", right_on="Isolate name")
-d = ph.loc[m["Standardized name"]].copy()
-clade = m["Clades"].values
+sel = pd.read_csv(ROOT / "samples/selected_strains.tsv", sep="\t", dtype=str)
+ph = pd.read_csv(ROOT / "data/phenoMatrix_35ConditionsNormalizedByYPD.tab.gz", sep="\t", index_col=0)
+
+raw = pd.read_excel(ROOT / "data/41586_2018_30_MOESM3_ESM.xls", sheet_name="Table S1", header=None)
+s1 = raw.iloc[4:].copy()
+s1.columns = raw.iloc[3].tolist()
+s1 = s1.dropna(subset=["Isolate name", "Standardized name"])
+
+m = sel.merge(s1[["Isolate name", "Standardized name", "Clades"]],
+              left_on="strain_name", right_on="Isolate name")
+m = m[m["Standardized name"].isin(ph.index)]
+print(f"Szczepy z fenotypem: {len(m)}/{len(sel)}\n")
+
+d = ph.loc[m["Standardized name"]].reset_index(drop=True)
+clade = m["Clades"].fillna("unknown").values
 
 rows = []
 for c in d.columns:
-    y = d[c].reset_index(drop=True)
+    y = d[c]
     ok = y.notna().values
     if ok.sum() < 30:
         continue

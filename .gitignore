@@ -1,7 +1,39 @@
+# --- system / IDE ---
 .DS_Store
 .idea/
+.vscode/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.Rhistory
+.RData
+
+# --- local working files ---
 mratio_phenotypes.csv
 raw_phenotypes.csv
-ENA_data/
 download.log
+nohup.out
+
+# --- downloaded data (created by download.py / select_strains.py) ---
+ENA_data/
+
+# --- reference genome and indexes (created in the notebook) ---
+data/*.fa
+data/*.fa.*
+data/*.fna
+data/*.fna.gz
+# data/41586_2018_30_MOESM3_ESM.xls i data/phenoMatrix_*.tab.gz SĄ w repozytorium
+
+# --- Nextflow ---
 work/
+.nextflow/
+.nextflow.log*
+timeline*.html
+report*.html
+trace*.txt
+dag*.html
+
+# --- pipeline results: keep only small final outputs ---
+results/*
+!results/plots/
+!results/gwas_out/
