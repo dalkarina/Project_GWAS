@@ -1,7 +1,17 @@
+"""
+PLINK-compatible phenotype table for a GWAS of selected yeast strains.
+
+This script maps selected ENA sample IDs to standardized strain names using
+Table S1 from Peter et al. (2018), then joins those strains with the phenotype
+matrix of the 1011 Yeast Genomes project. It selects a requested growth
+condition or defaults to the condition with the largest number of available
+values. The resulting TSV contains one sample ID per row and one phenotype
+column, and is suitable for use with PLINK2.
+"""
+
 import argparse
 from pathlib import Path
 import pandas as pd
-
 
 def main():
     root = Path(__file__).resolve().parent.parent
