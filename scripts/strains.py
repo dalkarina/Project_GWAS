@@ -1,12 +1,12 @@
 import pandas as pd
 
 sel = pd.read_csv(
-    "ENA_data/samples/selected_samples.tsv",
+    "samples/selected_samples.tsv",
     sep="\t"
 )
 
 ena = pd.read_csv(
-    "ENA_data/samples/ena_metadata.tsv",
+    "samples/ena_metadata.tsv",
     sep="\t"
 )
 
