@@ -176,7 +176,7 @@ python scripts/pheno_choose.py
 python scripts/build_phenotypes.py --condition YPDCUSO410MM
 ```
 
-`YPDCUSO410MM` is growth in YPD with 10 mM CuSO₄ (copper tolerance). The resulting `samples/phenotypes.tsv` is also included in the repository.
+`YPDCUSO410MM` is growth in YPD with 10 mM CuSO₄ (copper tolerance).
 
 ### 4. Run the pipeline
 
