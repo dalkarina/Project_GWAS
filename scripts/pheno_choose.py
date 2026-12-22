@@ -1,4 +1,21 @@
-"""Pomaga wybrać warunek do GWAS: rozrzut fenotypu (sd) i udział klady w wariancji (clade_R2)."""
+
+"""
+Helps select a phenotype for GWAS by evaluating phenotype variability (standard deviation)
+and the proportion of variance explained by clade (clade_R2).
+
+The script:
+- Loads the selected strains from selected_strains.tsv.
+- Loads normalized phenotypic measurements from the phenotype matrix.
+- Loads isolate and clade information from Table S1 of the supplementary Excel file.
+- Matches selected strains to phenotypes and available clade annotations.
+- Calculates the standard deviation and clade R² for each condition.
+- Prints conditions sorted from the highest to lowest phenotypic variability.
+
+Run from the project directory:
+    python scripts/pheno_choose.py
+"""
+
+
 from pathlib import Path
 import pandas as pd
 
