@@ -4,32 +4,33 @@ import pandas as pd
 
 
 def main():
+    root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(
         description="Mapuje szczepy z 1011 Yeast Genomes na nazwy znormalizowane i buduje phenotypes.tsv."
     )
     parser.add_argument(
         "--xls",
-        default="data/41586_2018_30_MOESM3_ESM.xls",
+        default= root / "data/41586_2018_30_MOESM3_ESM.xls",
         help="Ścieżka do pliku Table S1 (Peter et al., 2018)",
     )
     parser.add_argument(
         "--strains",
-        default="ENA_data/samples/selected_strains.tsv",
+        default= root / "ENA_data/samples/selected_strains.tsv",
         help="Ścieżka do selected_strains.tsv",
     )
     parser.add_argument(
         "--pheno-matrix",
-        default="phenoMatrix_35ConditionsNormalizedByYPD.tab.gz",
+        default= root / "data/phenoMatrix_35ConditionsNormalizedByYPD.tab.gz",
         help="Ścieżka do macierzy fenotypów",
     )
     parser.add_argument(
         "--map-out",
-        default="data/1011_isolate_to_std.tsv",
+        default= root / "data/1011_isolate_to_std.tsv",
         help="Gdzie zapisać tabelę mapowania",
     )
     parser.add_argument(
         "--pheno-out",
-        default="phenotypes.tsv",
+        default= root / "samples/phenotypes.tsv",
         help="Gdzie zapisać phenotypes.tsv",
     )
     parser.add_argument(
