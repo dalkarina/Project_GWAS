@@ -2,7 +2,7 @@
 Pobieranie podzbioru odczytów (pierwsze N par) dla wybranych próbek z ERP014555.
 
 Uruchom z katalogu projektu (tam, gdzie jest folder ENA_data):
-    nohup python download.py > download.log 2>&1 &
+    nohup python scripts/download.py > download.log 2>&1 &
     tail -f download.log
 Zatrzymanie:
     pkill -f download.py; pkill -f fastq-dump; pkill -f "curl -sSL"
@@ -21,12 +21,15 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ---------------- USTAWIENIA ----------------
-STUDY = "ERP014555"
-MANIFEST = "ENA_data/samples/samples.tsv"
-SELECTED = "ENA_data/samples/selected_samples.tsv"
-OUTPUT_DIR = "ENA_data/fastq"
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent          # katalog projektu
 
-N_SAMPLES = 50          # ile próbek pobrać (pierwsze N z losowej kolejności)
+STUDY = "ERP014555"
+MANIFEST = str(ROOT / "samples" / "samples.tsv")         # pełny manifest (918 próbek)
+SELECTED = str(ROOT / "samples" / "selected_samples.tsv")
+OUTPUT_DIR = str(ROOT / "ENA_data" / "fastq")
+
+N_SAMPLES = 55          # ile próbek pobrać (pierwsze N z losowej kolejności)
 SEED = 42               # stałe ziarno -> zawsze te same próbki
 N_PAIRS = 1_000_000     # ile par odczytów na próbkę
 N_WORKERS = 2           # ile próbek naraz (NCBI: 2-3 jest bezpieczne)
