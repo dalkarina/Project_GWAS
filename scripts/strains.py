@@ -1,3 +1,22 @@
+# This script combines manually selected sample information with ENA metadata.
+#
+# It reads selected samples and the ENA metadata table from TSV files,
+# then matches records using the common run_accession column.
+#
+# The script extracts and cleans strain names from the ENA sample_title field
+# by removing the standard prefix:
+# "1002 Saccharomyces cerevisiae genomes project, sample "
+#
+# It creates a final table containing:
+#   - sample_id
+#   - run_accession
+#   - sample_accession
+#   - sample_alias
+#   - strain_name
+#
+# The resulting TSV is saved as:
+# ENA_data/samples/selected_strains.tsv
+
 import pandas as pd
 
 sel = pd.read_csv(
