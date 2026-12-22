@@ -57,7 +57,6 @@ Project_GWAS/
 ├── envs/                     # one conda environment file per tool group
 ├── data/
 │   ├── 41586_2018_30_MOESM3_ESM.xls   # Supplementary Table 1 of Peter et al. 2018
-│   └── genome_original.fa(+ indexes)   # reference genome and BWA index (see below)
 ├── samples/
 │   ├── selected_samples.tsv  # ENA manifest of the selected runs (FASTQ URLs, md5, read counts)
 │   └── selected_strains.tsv  # mapping: sample_id <-> ENA accessions <-> strain name
