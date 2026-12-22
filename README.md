@@ -5,6 +5,23 @@ A reproducible, parallel Nextflow pipeline that turns raw paired-end sequencing 
 Course project for *Potoki obliczeniowe w bioinformatyce* (Computational Pipelines in Bioinformatics), Jagiellonian University.
 Authors: Karina Dal, Hanna Milnikel, Agata Zając.
 
+## Table of contents
+
+- [Pipeline overview](#pipeline-overview)
+- [Repository structure](#repository-structure)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+  - [1. Get the reference genome](#1-get-the-reference-genome)
+  - [2. Download the reads](#2-download-the-reads)
+  - [3. Prepare the phenotypes](#3-prepare-the-phenotypes)
+  - [4. Run the pipeline](#4-run-the-pipeline)
+  - [5. Look at the results](#5-look-at-the-results)
+- [Pipeline steps in detail](#pipeline-steps-in-detail)
+- [Configuration](#configuration)
+- [Outputs](#outputs)
+- [Data sources](#data-sources)
+- [Limitations](#limitations)
+
 ---
 
 ## Pipeline overview
