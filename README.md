@@ -26,8 +26,13 @@ Authors: Karina Dal, Hanna Milnikel, Agata Zając.
 
 ## Pipeline overview
 
+
 ```mermaid
 flowchart LR
+    subgraph S0["Preparation (scripts)"]
+        M[samples.tsv<br/>918 strains] --> N[download.py<br/>55 strains, 1M read pairs]
+        P[Table S1 + phenotype matrix] --> Q[build_phenotypes.py]
+    end
     subgraph S1["Stage I: per sample (parallel)"]
         A[FASTQ R1/R2] --> B[fastp]
         B --> C[BWA-MEM + samtools sort]
@@ -42,6 +47,8 @@ flowchart LR
         H --> I
         I --> J["R / qqman<br/>QQ + Manhattan"]
     end
+    N --> A
+    Q --> I
 ```
 
 Stage I runs independently for every sample. Stage II needs all samples at once, so the per-sample BAMs are gathered with `.collect()` before variant calling.
@@ -54,72 +61,127 @@ Stage I runs independently for every sample. Stage II needs all samples at once,
 Project_GWAS/
 ├── main.nf                   # Nextflow workflow (all processes + workflow block)
 ├── nextflow.config           # parameters, resources, conda settings
-├── envs/                     # one conda environment file per tool group
+├── yeast-gwas.yml            # conda environment for the helper scripts and Nextflow
+├── envs/                     # one conda environment file per pipeline process
 ├── data/
-│   ├── 41586_2018_30_MOESM3_ESM.xls   # Supplementary Table 1 of Peter et al. 2018
+│   ├── 41586_2018_30_MOESM3_ESM.xls                  # Supplementary Table 1 of Peter et al. 2018
+│   ├── phenoMatrix_35ConditionsNormalizedByYPD.tab.gz # growth phenotypes of the 1011 strains
+│   └── genome_normalized.fa (+ indexes)              # reference genome, generated (see step 1)
 ├── samples/
-│   ├── selected_samples.tsv  # ENA manifest of the selected runs (FASTQ URLs, md5, read counts)
-│   └── selected_strains.tsv  # mapping: sample_id <-> ENA accessions <-> strain name
+│   ├── samples.tsv           # full ENA manifest of ERP014555: 918 strains, one run each
+│   ├── selected_samples.tsv  # the 55 strains selected for this analysis
+│   ├── selected_strains.tsv  # mapping: sample_id <-> ENA accessions <-> strain name (Table S1)
+│   └── phenotypes.tsv        # phenotype file used in the GWAS (plink2 format)
 ├── scripts/
-│   ├── download.py           # downloads the first N read pairs of each selected sample
-│   ├── build_phenotypes.py   # builds the phenotype file for plink2 from the 1011 Genomes matrix
+│   ├── download.py           # selects the strains and downloads the first N read pairs of each
+│   ├── select_strains.py     # matches the selected samples to strain names in Table S1
 │   ├── pheno_choose.py       # helps choosing the growth condition (trait) to analyse
+│   ├── build_phenotypes.py   # builds the phenotype file for plink2
 │   └── plot_gwas.R           # QQ and Manhattan plots (called by the PLOT_GWAS process)
 ├── projekt_GWAS.ipynb        # notebook: reference preparation and exploratory steps
 ├── results/                  # pipeline outputs (published by Nextflow)
 └── README.md
 ```
 
-Generated, not versioned: `fastq/` (downloaded FASTQ), `work/` and `.nextflow*` (Nextflow cache).
+Generated, not versioned (see `.gitignore`):
 
+- `ENA_data/fastq/`: downloaded FASTQ files (created by `download.py`)
+- `ENA_data/sample_xml/`: cached ENA sample descriptions (created by `select_strains.py`)
+- the reference genome and its indexes in `data/`
+- `work/` and `.nextflow*`: Nextflow cache
+  
 ---
 
 ## Requirements
 
-- Linux or WSL2 (Nextflow does not run natively on Windows)
-- Java 17 or newer
-- [Nextflow](https://www.nextflow.io/) (the workflow uses typed syntax: `nextflow.enable.types = true`)
-- conda or mamba (every process builds its own environment from `envs/`, no manual installation of tools is needed)
-- For downloading data: `sra-tools` (`fastq-dump`), optionally `pigz`
-- Python 3 with `pandas` for the helper scripts
+- Linux, macOS or WSL2 (Nextflow does not run natively on Windows)
+- conda or mamba
+- About 15 GB of free disk space for 55 samples (FASTQ, BAM and Nextflow work files)
 
-Tip: run the project from the native WSL filesystem (e.g. `~/Project_GWAS`), not from `/mnt/c/`. It is much faster.
+All tools are installed from conda. Create the main environment once:
+
+```bash
+conda env create -f yeast-gwas.yml
+conda activate yeast-gwas
+```
+
+It provides Nextflow (with Java), `sra-tools` (`fastq-dump`), `pigz`, `bwa`, `samtools`, and Python with `pandas` and `xlrd` (needed to read the `.xls` Table S1). The pipeline processes build their own environments from `envs/` when run with `-with-conda`.
+
+The workflow uses the typed Nextflow syntax (`nextflow.enable.types = true`), which requires a recent Nextflow version (tested with 26.10.8).
+
+Tip: on WSL, run the project from the native Linux filesystem (e.g. `~/Project_GWAS`), not from `/mnt/c/`. It is much faster.
 
 ---
 
 ## Quick start
 
+All commands are run from the project root.
+
 ### 1. Get the reference genome
 
-The reference is the *S. cerevisiae* nuclear genome with chromosomes named `1` to `16` (plink2 needs this naming; the mitochondrial genome is not included). The notebook `projekt_GWAS.ipynb` shows how to produce `data/genome_original.fa`. Then index it once:
+The reference is the *S. cerevisiae* S288C genome, assembly R64 (NCBI RefSeq GCF_000146045.2), restricted to the 16 nuclear chromosomes, named `1` to `16` (plink2 needs numeric chromosome names; the mitochondrial genome is not included). The notebook `projekt_GWAS.ipynb` (section 1.1) downloads the assembly and writes `data/genome_normalized.fa`. Then index it once:
 
 ```bash
-bwa index data/genome_original.fa
-samtools faidx data/genome_original.fa
+bwa index data/genome_normalized.fa
+samtools faidx data/genome_normalized.fa
 ```
 
 ### 2. Download the reads
 
-`samples/selected_samples.tsv` is the manifest of the selected runs from study [ERP014555](https://www.ebi.ac.uk/ena/browser/view/PRJEB13017) (1011 Yeast Genomes). `scripts/download.py` takes the first 1,000,000 read pairs of each sample (to keep the data small and the download fast) and writes `fastq/sample_XXXX_R1.fastq.gz` / `_R2.fastq.gz`:
+The full manifest `samples/samples.tsv` lists the 918 unique strains of ENA study [ERP014555](https://www.ebi.ac.uk/ena/browser/view/ERP014555) (1011 Yeast Genomes). `scripts/download.py`:
+
+1. shuffles the manifest with a fixed seed (`SEED = 42`) and takes the first `N_SAMPLES = 55` strains, saved in `samples/selected_samples.tsv`. Because the shuffled order is fixed, increasing `N_SAMPLES` keeps the strains already selected and only adds new ones;
+2. downloads only the first `N_PAIRS = 1,000,000` read pairs of each strain (~17–25× coverage of the 12 Mb genome instead of 100–300× in the full files) from NCBI SRA with `fastq-dump -X`, or optionally from ENA (`USE_EBI = True`);
+3. checks every pair of files (both decompress fully, same number of reads in R1 and R2, identical name of the last read) and deletes incomplete ones.
+
+Output: `ENA_data/fastq/sample_XXXX_R1.fastq.gz` and `sample_XXXX_R2.fastq.gz`.
 
 ```bash
 nohup python scripts/download.py > download.log 2>&1 &
 tail -f download.log
 ```
 
-The script is resumable: run it again and it downloads only the missing samples.
+The script is resumable: run it again and it downloads only the missing samples. Run only one copy at a time; two copies writing to the same files corrupt them. Downloading 55 samples takes a few hours.
+
+If `samples/samples.tsv` is missing, the script rebuilds it from the ENA Portal API, but the numbering and therefore the random selection could then differ from ours.
 
 ### 3. Prepare the phenotypes
 
-Phenotypes come from the 1011 Genomes growth matrix `phenoMatrix_35ConditionsNormalizedByYPD.tab.gz` (35 conditions, normalised to YPD), available at <http://1002genomes.u-strasbg.fr/files/>. The matrix uses three-letter standard strain names, while ENA uses its own aliases. The mapping between them comes from Supplementary Table 1 of the paper (`data/41586_2018_30_MOESM3_ESM.xls`) and is stored in `samples/selected_strains.tsv`.
+**Where the phenotypes come from.** Growth phenotypes of the 1011 strains in 35 conditions (stress agents, carbon sources, drugs), each normalised by growth in YPD, are published by the authors of the 1011 Yeast Genomes project in the file `phenoMatrix_35ConditionsNormalizedByYPD.tab.gz`, available at <http://1002genomes.u-strasbg.fr/files/>. The matrix uses three-letter standardised strain names (e.g. `AAA`), while ENA uses submitter aliases (e.g. `sample_BCM_4932_OS_1057`). The link between both naming systems is Supplementary Table 1 of Peter et al. (2018).
 
-- `scripts/pheno_choose.py`: shows how many of our samples have a value for each condition, to choose the trait to analyse
-- `scripts/build_phenotypes.py`: writes the phenotype file in plink2 format, with a `#IID` column equal to our `sample_id` and one column with the chosen trait
+**Copies in this repository.** For convenience and reproducibility, both files are included in `data/`:
+
+- `data/phenoMatrix_35ConditionsNormalizedByYPD.tab.gz`
+- `data/41586_2018_30_MOESM3_ESM.xls`
+
+They are unmodified copies of the original files. If you use them, cite the original publication (see [Data sources](#data-sources)).
+
+**Strain mapping.** `samples/selected_strains.tsv` maps each selected sample to its strain name in Table S1. It is already included, so this step is optional. To rebuild it (for example after changing `N_SAMPLES`), run:
+
+```bash
+python scripts/select_strains.py
+```
+
+The script reads the ENA sample descriptions (XML attributes such as `anonymized_name` and the strain name in the alias) and matches them to the `Isolate name` and `Standardized name` columns of Table S1, ignoring letter case and punctuation. 53 of the 55 strains match; 2 (`CLI_6`, `CLI_22`) are not in Table S1 and have no phenotype.
+
+**Choosing the trait.** `scripts/pheno_choose.py` prints, for every condition, the number of strains with a value, the spread of the phenotype (`sd`) and the share of its variance explained by the clade (`clade_R2`). Conditions with a large spread and a lower `clade_R2` are the most promising for a small cohort.
+
+```bash
+python scripts/pheno_choose.py
+```
+
+**Phenotype file.** `scripts/build_phenotypes.py` writes `samples/phenotypes.tsv` in plink2 format: a `#IID` column equal to our `sample_id` (the sample name in the VCF) and one column with the chosen trait.
+
+```bash
+python scripts/build_phenotypes.py --condition YPDCUSO410MM
+```
+
+`YPDCUSO410MM` is growth in YPD with 10 mM CuSO₄ (copper tolerance). The resulting `samples/phenotypes.tsv` is also included in the repository.
 
 ### 4. Run the pipeline
 
 ```bash
-nextflow run main.nf -with-conda --pheno phenotypes.tsv -resume
+nextflow run main.nf -with-conda -resume
 ```
 
 `-resume` reuses everything that is already computed, so you can safely re-run after changing a later step. Any parameter can be overridden on the command line (`--maf 0.05`, `--window 50`, ...).
@@ -136,19 +198,23 @@ Plots and tables appear in `results/` (see [Outputs](#outputs)).
 |---|---------|------|--------------|-----|
 | 1 | `FASTP` | fastp | Adapter removal, quality and length filtering; HTML and JSON report per sample | Bad reads and adapters create false mismatches and false variants |
 | 2 | `BWA` | BWA-MEM, samtools | Maps clean reads to the reference, sorts and indexes the BAM. A read group `SM:<sample_id>` is added | The read group becomes the sample name in the VCF, which is how genotypes are matched to phenotypes |
-| 3 | `BCFTOOLS_JOINT` | bcftools | `mpileup` + `call` on all BAMs together, one chromosome per job in parallel, keeps biallelic SNPs only, concatenates chromosomes | Joint calling gives every sample a genotype at every site (also 0/0), unlike per-sample calling |
-| 4 | `VCF_TO_PFILE` | plink2 | Imports the VCF into plink2 format, assigns variant IDs, filters by minor allele frequency (`--maf`) and missing genotypes (`--geno`) | Quality control of variants before any statistics |
+| 3 | `BCFTOOLS_JOINT` | bcftools | `mpileup` + `call -m` on all BAMs together (diploid model), one chromosome per job in parallel, keeps biallelic SNPs only, concatenates chromosomes | Joint calling gives every sample a genotype at every site, also `0/0` |
+| 4 | `VCF_TO_PFILE` | plink2 | Imports the VCF into plink2 format, assigns variant IDs (`chr:pos:ref:alt`), filters by minor allele frequency (`--maf 0.05`) and missing genotypes (`--geno 0.1`) | Quality control of variants before any statistics |
 | 5 | `LD_PRUNING` | plink2 | `--indep-pairwise` produces a list of approximately independent SNPs | Needed for an unbiased PCA |
 | 6 | `EXTRACT_SNP` | plink2 | Subsets the QC-ed dataset to the pruned SNPs | Input for the PCA |
 | 7 | `PCA` | plink2 | Principal components of the pruned genotypes | Describes population structure (yeast strains come from distinct clades) |
-| 8 | `GWAS` | plink2 | `--glm` linear regression: phenotype ~ genotype + PC1..PC4, then `--adjust` (FDR, Benjamini-Hochberg) | PCs as covariates reduce false positives caused by population structure |
-| 9 | `PLOT_GWAS` | R (dplyr, qqman) | QQ plot from raw p-values, Manhattan plot from FDR-adjusted p-values | Visual check of the model and of the signals |
+| 8 | `GWAS` | plink2 | `--glm` linear regression: phenotype ~ genotype + PC1..PC4, then `--adjust` (Bonferroni, FDR) | PCs as covariates reduce false positives caused by population structure |
+| 9 | `PLOT_GWAS` | R (dplyr, qqman) | QQ and Manhattan plots from raw p-values, with the Bonferroni threshold; table of top hits with adjusted p-values | Visual check of the model and of the signals |
+
 
 Notes:
 
-- LD pruning is used **only** for the PCA. The association test runs on the full QC-ed variant set.
-- Keep `--pfilter 1` (or do not set it), otherwise plink2 drops non-significant variants from the result file and the QQ plot becomes meaningless.
-- LD estimation in plink2 requires at least 50 samples.
+- **Why joint calling.** Calling each sample separately and merging the VCFs afterwards does not work: a per-sample VCF contains only the sites where that sample differs from the reference, so after merging, "reference allele" and "no data" both become `./.`. Every variant then looks monomorphic. In an earlier version of this pipeline, LD pruning removed all 608,213 variants for this reason.
+- **Ploidy.** Most strains in the collection are diploid, so genotypes are called with the default diploid model. Haploid strains simply get homozygous genotypes.
+- LD pruning is used **only** for the PCA. The association test runs on the full QC-ed variant set, because pruning could remove the causal variant.
+- Do not set `--pfilter` (or keep it at `1`), otherwise plink2 drops non-significant variants from the result file and the QQ plot becomes meaningless.
+- Manhattan and QQ plots use raw p-values. Adjusted p-values only shift the plot (Bonferroni) or flatten it (FDR); the significance threshold is drawn as a line instead.
+- LD-based operations in plink2 require at least 50 samples.
 
 ---
 
@@ -156,17 +222,16 @@ Notes:
 
 Parameters are set in `nextflow.config` and can be overridden with `--name value`.
 
-| Parameter | Meaning |
-|-----------|---------|
-| `fastq_dir` | Directory with `sample_*_R1.fastq.gz` / `sample_*_R2.fastq.gz` |
-| `reference` | Reference FASTA (BWA index files must sit next to it) |
-| `pheno` | Phenotype file for plink2 (`#IID` + trait column) |
-| `maf`, `geno` | QC thresholds: minor allele frequency and missing-genotype rate |
-| `window`, `max_cor` | LD pruning: window size and r² threshold |
-| `pfilter` | p-value filter for the plink2 report (use `1`) |
-| `outdir` | Output directory (`results`) |
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `fastq_dir` | `ENA_data/fastq` | Directory with `sample_*_R1.fastq.gz` / `sample_*_R2.fastq.gz` |
+| `reference` | `data/genome_normalized.fa` | Reference FASTA (BWA index files must sit next to it) |
+| `pheno` | `samples/phenotypes.tsv` | Phenotype file for plink2 (`#IID` + trait column) |
+| `maf`, `geno` | `0.05`, `0.1` | QC thresholds: minor allele frequency and missing-genotype rate |
+| `window`, `max_cor` | `100`, `0.8` | LD pruning: window size (variants) and r² threshold |
+| `outdir` | `results` | Output directory |
 
-Per-process CPU counts are set in the `process` block of the same file. Conda is enabled for all processes.
+Per-process CPU counts are set in the `process` block of the same file.
 
 ---
 
@@ -180,23 +245,37 @@ Per-process CPU counts are set in the `process` block of the same file. Conda is
 | `results/ld_pruning/` | plink2 pruning result (`*.prune.in`, `*.prune.out`) |
 | `results/ld_passed/` | Dataset restricted to pruned SNPs |
 | `results/pca_out/` | Principal components (`*.eigenvec`, `*.eigenval`) |
-| `results/gwas_out/` | `*.glm.linear` (all tests) and `*.glm.linear.adjusted` (FDR, Bonferroni, ...) |
-| `results/plots/` | `qq_plot.png`, `manhattan_plot.png` |
+| `results/gwas_out/` | `*.glm.linear` (all tests) and `*.glm.linear.adjusted` (Bonferroni, FDR, ...) |
+| `results/plots/` | `qq_<trait>.png`, `manhattan_<trait>.png`, `top_hits_<trait>.tsv` |
 
-`results/vcf/` is a leftover of an earlier per-sample calling version and is not produced by the current workflow.
+---
+
+## Results for copper tolerance
+
+Trait: `YPDCUSO410MM`, 53 strains with a phenotype, ~148,000 SNPs after QC.
+
+- One SNP passes the Bonferroni threshold: **chr XIII:206,481** (G>A), p = 1.5 × 10⁻⁷, Bonferroni-adjusted p = 0.023. Neighbouring SNPs (206,449 and 195,860) also have low p-values, so the signal comes from a region rather than a single site.
+- The minor allele (A, frequency ~9%) is carried by 6 strains from four different clades (Asian fermentation, Mosaic region 3, Mixed origin, African palm wine), none from the Wine/European clade. Within each clade the carriers are among the most tolerant strains, so the association is not explained by clade membership alone.
+- A cluster of suggestive SNPs lies on chr VII around 654.5–655.3 kb.
+- No signal at *CUP1* (chr VIII), the main known determinant of copper tolerance: its effect comes from copy-number variation, which SNP calling does not detect.
+- The QQ plot follows the diagonal up to −log10(p) ≈ 1 and then deviates upwards, which points to residual population structure not fully corrected by 4 PCs.
 
 ---
 
 ## Data sources
 
-- Sequencing data: 1011 Yeast Genomes, ENA study ERP014555 / PRJEB13017
-- Phenotypes and the 1011 genomes resource: <http://1002genomes.u-strasbg.fr/>
-- Peter, J., De Chiara, M., Friedrich, A. et al. *Genome evolution across 1,011 Saccharomyces cerevisiae isolates.* Nature 556, 339-344 (2018). doi:10.1038/s41586-018-0030-5
+- Sequencing data: 1011 Yeast Genomes, ENA study [ERP014555](https://www.ebi.ac.uk/ena/browser/view/ERP014555) (also available in NCBI SRA under the same run accessions)
+- Phenotype matrix and the 1011 genomes resource: <http://1002genomes.u-strasbg.fr/files/>
+- Reference genome: *S. cerevisiae* S288C, assembly R64, NCBI RefSeq GCF_000146045.2
+- Peter, J., De Chiara, M., Friedrich, A. et al. *Genome evolution across 1,011 Saccharomyces cerevisiae isolates.* Nature 556, 339–344 (2018). doi:10.1038/s41586-018-0030-5
 
 ---
 
 ## Limitations
 
-- Only the first 1,000,000 read pairs per sample are used, so coverage is limited to what the subset gives.
-- Statistical power depends on the number of samples (currently around 50, target 100). Signals from a small cohort should be treated as candidates, not as confirmed associations.
-- One trait is analysed per run. To analyse another condition, rebuild the phenotype file and re-run with `-resume`.
+- **Small cohort:** 55 strains (53 with a phenotype). Statistical power is low, effects of rare alleles are overestimated, and signals should be treated as candidates, not confirmed associations. The top SNP is carried by only 6 strains.
+- **Reduced coverage:** only the first 1,000,000 read pairs per sample are used (~17–25×), enough for genotyping but with less sensitivity than the full data.
+- **SNPs only:** copy-number changes, indels and genes absent from the S288C reference are not analysed, although they explain a large part of phenotypic variation in yeast (e.g. *CUP1* copy number for copper tolerance).
+- **Population structure:** linear regression with 4 PCs does not fully correct it. A linear mixed model with a kinship matrix (e.g. GEMMA) is the planned next step.
+- **One trait per run:** to analyse another condition, rebuild the phenotype file and re-run with `-resume`.
+
