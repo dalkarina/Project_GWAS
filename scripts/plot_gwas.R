@@ -1,3 +1,23 @@
+# This script automates the generation of visual and tabular reports
+# for GWAS results produced by PLINK.
+#
+# It accepts two arguments:
+#   1. The directory containing PLINK result files (*.glm.linear),
+#   2. The output directory for the generated reports.
+#
+# For each phenotype, the script:
+#   - Extracts the phenotype name from the result file name,
+#   - Removes variants with missing or invalid P-values,
+#   - Optionally adds BONF and FDR_BH corrections from the *.adjusted file,
+#   - Converts chromosome names to numeric values,
+#   - Calculates the genomic inflation factor (lambda) and Bonferroni threshold,
+#   - Generates a QQ plot,
+#   - Generates a Manhattan plot,
+#   - Saves the 20 strongest variants to a TSV file,
+#   - Prints the 10 strongest hits to the console.
+#
+# If no *.glm.linear files are found, the script stops with an error.
+
 args <- commandArgs(trailingOnly = TRUE)
 gwas_dir <- args[1]
 out_dir  <- args[2]
@@ -10,13 +30,13 @@ suppressPackageStartupMessages({
 })
 
 glm_files <- Sys.glob(file.path(gwas_dir, "*.glm.linear"))
-if (length(glm_files) == 0) stop("Nie znaleziono plikow *.glm.linear w ", gwas_dir)
+if (length(glm_files) == 0) stop("Didn't find files *.glm.linear w ", gwas_dir)
 
 for (glm_file in glm_files) {
   
   # nazwa fenotypu z nazwy pliku: gwas.YPDCUSO410MM.glm.linear -> YPDCUSO410MM
   pheno <- sub("\\.glm\\.linear$", "", sub("^[^.]+\\.", "", basename(glm_file)))
-  message("Fenotyp: ", pheno)
+  message("Phenotype: ", pheno)
   
   res <- read.table(glm_file, sep = "\t", header = TRUE,
                     comment.char = "", check.names = FALSE) %>%
@@ -39,7 +59,7 @@ for (glm_file in glm_files) {
   n_var  <- nrow(res)
   bonf   <- -log10(0.05 / n_var)
   lambda <- median(qchisq(1 - res$P, 1)) / qchisq(0.5, 1)
-  message(sprintf("  warianty: %d | lambda: %.3f | prog Bonferroniego: p < %.2e",
+  message(sprintf("  Variants: %d | lambda: %.3f | Bonferroni: p < %.2e",
                   n_var, lambda, 0.05 / n_var))
   
   # QQ-plot (surowe p)
