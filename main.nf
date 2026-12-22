@@ -1,12 +1,22 @@
+/*
+ * This pipeline performs a genome-wide association study (GWAS) in Saccharomyces cerevisiae.
+ * It covers paired-end read quality control, read alignment, joint variant calling,
+ * genotype and linkage-disequilibrium filtering, principal component analysis,
+ * phenotype association testing, and GWAS visualization.
+ */
+
+// Enable typed Nextflow syntax and typed records.
 nextflow.enable.types = true
 
 
+// Store sample metadata and the paths of a paired-end read set.
 record SampleReads {
     sample_id: String
     read1: Path
     read2: Path
 }
 
+// Store quality-filtered reads and the fastp output reports.
 record CleanReads {
     sample_id: String
     read1: Path
@@ -15,31 +25,37 @@ record CleanReads {
     json: Path
 }
 
+// Store the sorted BAM file and its index for one sample.
 record AlignedSample {
     sample_id: String
     bam: Path
     bai: Path
 }
 
+// Store a called VCF and its index for one sample.
 record CalledSample {
     sample_id: String
     vcf: Path
     index: Path
 }
 
+// Store the final joint-called VCF and its compressed index.
 record MergedVcf {
     vcf: Path
     index: Path
 }
 
 
+// Perform adapter trimming, quality filtering and read-length filtering.
 process FASTP {
     conda "${projectDir}/envs/fastp.yml"
 
     input:
+    // Receive metadata and paths for one paired-end sample.
     sample: SampleReads
 
     output:
+    // Publish cleaned reads and fastp HTML/JSON reports under a typed record.
     cleaned: CleanReads = record(
         sample_id: sample.sample_id,
         read1: file("${sample.sample_id}_R1.clean.fastq.gz"),
@@ -62,21 +78,26 @@ process FASTP {
 }
 
 
+// Align cleaned reads and create a coordinate-sorted, indexed BAM file.
 process BWA {
     conda "${projectDir}/envs/bwa.yml"
 
     cpus 4
 
     input:
+    // Receive cleaned paired-end reads and sample metadata.
     record(
         sample_id: String,
         read1: Path,
         read2: Path
     )
+    // Receive the reference genome FASTA.
     reference: Path
+    // Receive the auxiliary BWA index files.
     bwa_index: List<Path>
 
     output:
+    // Publish the sorted BAM and its BAI index.
     aligned: AlignedSample = record(
         sample_id: sample_id,
         bam: file("${sample_id}.sorted.bam"),
@@ -92,20 +113,24 @@ process BWA {
     """
 }
 
-// Wspólne wywołanie wariantów na wszystkich BAM-ach naraz (joint calling).
-// Dzięki temu w każdej pozycji każda próbka ma genotyp (także 0/0 = referencja),
-// a nie tylko te próbki, które mają wariant. Domyślnie ploidia 2 (diploidy).
-// Chromosomy liczone równolegle (xargs -P), potem sklejane w kolejności z .fai.
+// Joint variant calling across all BAM files at once.
+// This ensures that every sample has a genotype at each position, including 0/0 = reference,
+// rather than only reporting samples that contain a variant. Diploid ploidy is used by default.
+// Chromosomes are processed in parallel with xargs -P and then concatenated in .fai order.
+
 process BCFTOOLS_JOINT {
     conda "${projectDir}/envs/bcftools.yml"
 
     cpus 4
 
     input:
+    // Receive all aligned BAM records for joint variant calling.
     samples: Bag<AlignedSample>
+    // Receive the reference genome FASTA.
     reference: Path
 
     output:
+    // Publish the final concatenated VCF and its CSI index.
     filtered: MergedVcf = record(
         vcf: file("filtered.vcf.gz"),
         index: file("filtered.vcf.gz.csi")
@@ -129,6 +154,8 @@ process BCFTOOLS_JOINT {
     """
 }
 
+
+// Convert the joint-called VCF to PLINK2 pgen format and apply basic quality filters.
 process VCF_TO_PFILE {
     conda "${projectDir}/envs/plink2.yml"
     
@@ -136,7 +163,9 @@ process VCF_TO_PFILE {
     
     input:
         MergedVcf
+        // Set the minimum minor allele frequency.
         maf: Float
+        // Set the maximum permitted proportion of missing genotypes.
         geno: Float
     output:
         file( "pdir" )
@@ -154,6 +183,8 @@ process VCF_TO_PFILE {
     """
 }
 
+
+// Identify variants in linkage disequilibrium for population structure analysis.
 process LD_PRUNING {
     conda "${projectDir}/envs/plink2.yml"
     
@@ -161,7 +192,9 @@ process LD_PRUNING {
     
     input:
         pdir: Path
+        // Set the size of the sliding variant window.
         window: Integer
+        // Set the maximum permitted pairwise correlation.
         max_cor: Float
         
     output:
@@ -176,6 +209,8 @@ process LD_PRUNING {
     """
 }
 
+
+// Extract the LD-independent variants into a separate PLINK2 dataset.
 process EXTRACT_SNP {
     conda "${projectDir}/envs/plink2.yml"
 
@@ -199,6 +234,8 @@ process EXTRACT_SNP {
     """
 }
 
+
+// Calculate principal components to model population structure.
 process PCA {
     conda "${projectDir}/envs/plink2.yml"
 
@@ -220,6 +257,8 @@ process PCA {
     """
 }
 
+
+// Test all quality-filtered variants for association with the phenotype.
 process GWAS {
     conda "${projectDir}/envs/plink2.yml"
 
@@ -249,6 +288,7 @@ process GWAS {
 }
 
 
+// Create GWAS plots and summary files from the PLINK2 association output.
 process PLOT_GWAS {
     conda "${projectDir}/envs/r-gwas.yml"
 
@@ -275,6 +315,7 @@ workflow {
 
     main:
 
+    // Discover paired FASTQ files and construct a typed record for each sample.
     samples = channel.fromPath("${params.fastq_dir}/sample_*_R1.fastq.gz")
         .map { read1 ->
             def sample_id = read1.name.replace("_R1.fastq.gz", "")
@@ -287,8 +328,10 @@ workflow {
             )
         }
 
+    // Load the reference genome as a value channel.
     reference = channel.value(file(params.reference))
 
+    // Load all auxiliary BWA reference index files as a value channel.
     bwa_index = channel.value([
         file("${params.reference}.amb"),
         file("${params.reference}.ann"),
@@ -297,30 +340,41 @@ workflow {
         file("${params.reference}.sa")
     ])
 
+    // Run read-quality control independently for each sample.
     fastp_results = FASTP(samples)
 
+    // Align cleaned reads and collect the resulting BAM channels.
     bwa_results = BWA(
         fastp_results,
         reference,
         bwa_index
     )
 
+    // Joint-call variants across every BAM, after collecting all aligned samples.
     bcftools_merge = BCFTOOLS_JOINT(
         bwa_results.collect(),
         reference
     )
     
+    // Convert the filtered VCF to PLINK2 format and apply MAF/genotype filters.
     pfiles = VCF_TO_PFILE(bcftools_merge, params.maf, params.geno)
+    // Identify approximately independent variants with a pairwise LD pruning step.
     ld_pruning = LD_PRUNING(pfiles, params.window, params.max_cor)
+    // Extract the variants retained after LD pruning.
     LD_passed = EXTRACT_SNP(pfiles, ld_pruning)
+    // Calculate principal components from the LD-pruned dataset.
     pca_out = PCA(LD_passed)
 
+    // Load the phenotype file as a value channel.
     pheno = channel.value(file(params.pheno))
+    // Run GWAS using the phenotype and the first four principal components.
     gwas_out = GWAS(pfiles, pca_out, pheno)
+    // Generate diagnostic plots and top-hit tables from the GWAS output.
     plots = PLOT_GWAS(gwas_out)
 
 
     publish:
+    // Register all named workflow outputs for publication.
     fastp = fastp_results
     bam = bwa_results
     vcf_merge = bcftools_merge
@@ -332,6 +386,7 @@ workflow {
 }
 
 
+// Publish each named workflow output to the configured output directories.
 output {
     fastp {
         path 'fastp'
