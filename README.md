@@ -50,7 +50,7 @@ Stage I runs independently for every sample. Stage II needs all samples at once,
 
 ## Repository structure
 
-```
+```text
 Project_GWAS/
 ├── main.nf                   # Nextflow workflow (all processes + workflow block)
 ├── nextflow.config           # parameters, resources, conda settings
@@ -61,10 +61,11 @@ Project_GWAS/
 ├── samples/
 │   ├── selected_samples.tsv  # ENA manifest of the selected runs (FASTQ URLs, md5, read counts)
 │   └── selected_strains.tsv  # mapping: sample_id <-> ENA accessions <-> strain name
-├── download.py               # downloads the first N read pairs of each selected sample
-├── build_phenotypes.py       # builds the phenotype file for plink2 from the 1011 Genomes matrix
-├── pheno_choose.py           # helps choosing the growth condition (trait) to analyse
-├── plot_gwas.R               # QQ and Manhattan plots (called by the PLOT_GWAS process)
+├── scripts/
+│   ├── download.py           # downloads the first N read pairs of each selected sample
+│   ├── build_phenotypes.py   # builds the phenotype file for plink2 from the 1011 Genomes matrix
+│   ├── pheno_choose.py       # helps choosing the growth condition (trait) to analyse
+│   └── plot_gwas.R           # QQ and Manhattan plots (called by the PLOT_GWAS process)
 ├── projekt_GWAS.ipynb        # notebook: reference preparation and exploratory steps
 ├── results/                  # pipeline outputs (published by Nextflow)
 └── README.md
@@ -100,10 +101,10 @@ samtools faidx data/genome_original.fa
 
 ### 2. Download the reads
 
-`samples/selected_samples.tsv` is the manifest of the selected runs from study [ERP014555](https://www.ebi.ac.uk/ena/browser/view/PRJEB13017) (1011 Yeast Genomes). `download.py` takes the first 1,000,000 read pairs of each sample (to keep the data small and the download fast) and writes `fastq/sample_XXXX_R1.fastq.gz` / `_R2.fastq.gz`:
+`samples/selected_samples.tsv` is the manifest of the selected runs from study [ERP014555](https://www.ebi.ac.uk/ena/browser/view/PRJEB13017) (1011 Yeast Genomes). `scripts/download.py` takes the first 1,000,000 read pairs of each sample (to keep the data small and the download fast) and writes `fastq/sample_XXXX_R1.fastq.gz` / `_R2.fastq.gz`:
 
 ```bash
-nohup python download.py > download.log 2>&1 &
+nohup python scripts/download.py > download.log 2>&1 &
 tail -f download.log
 ```
 
@@ -113,8 +114,8 @@ The script is resumable: run it again and it downloads only the missing samples.
 
 Phenotypes come from the 1011 Genomes growth matrix `phenoMatrix_35ConditionsNormalizedByYPD.tab.gz` (35 conditions, normalised to YPD), available at <http://1002genomes.u-strasbg.fr/files/>. The matrix uses three-letter standard strain names, while ENA uses its own aliases. The mapping between them comes from Supplementary Table 1 of the paper (`data/41586_2018_30_MOESM3_ESM.xls`) and is stored in `samples/selected_strains.tsv`.
 
-- `pheno_choose.py`: shows how many of our samples have a value for each condition, to choose the trait to analyse
-- `build_phenotypes.py`: writes the phenotype file in plink2 format, with a `#IID` column equal to our `sample_id` and one column with the chosen trait
+- `scripts/pheno_choose.py`: shows how many of our samples have a value for each condition, to choose the trait to analyse
+- `scripts/build_phenotypes.py`: writes the phenotype file in plink2 format, with a `#IID` column equal to our `sample_id` and one column with the chosen trait
 
 ### 4. Run the pipeline
 

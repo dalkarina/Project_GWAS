@@ -264,7 +264,7 @@ process PLOT_GWAS {
     """
     mkdir -p plots
 
-    Rscript ${projectDir}/plot_gwas.R \
+    Rscript ${projectDir}/scripts/plot_gwas.R \
         ${GWAS_out} \
         plots
     """
