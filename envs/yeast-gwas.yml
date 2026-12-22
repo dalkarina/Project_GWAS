@@ -7,12 +7,19 @@ dependencies:
   # Python + notebook
   - python=3.11
   - pandas
+  - xlrd 
+  - jupyterlab
 
   # pobieranie danych (download.py)
   - sra-tools>=3.0      # fastq-dump; starsze wersje nie działają z obecnym NCBI
   - pigz                # szybka kompresja
   - curl
+  - wget
   - gzip
+
+  #indeksowanie
+  - bwa
+  - samtools
 
   # pipeline Nextflow (main.nf)
   - nextflow
